@@ -1,11 +1,15 @@
 // Verteilt die Arbeit auf mehrere Worker. Alle rechnen am selben Bild, jeder an anderen Bändern, das Ergebnis ist Bit für Bit wie von einem.
 
+/** Jede große Datei kommt nur einmal aus dem Netz, als Blob teilen sie sich alle Worker. Nach einem Fehler darf der nächste Versuch neu laden. */
+const geholt = {}, datei = (name) => geholt[name] ??= fetch(new URL('./daten/' + name, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`Die Filmdaten ließen sich nicht laden (${r.status}).`); return r.blob(); }).catch((e) => { delete geholt[name]; throw e; });
+
 class Worker1 {
   constructor() { this.wait = new Map(); this.n = 0; this.busy = 0; this.start(); }
   start() {
     this.w = new Worker(new URL('./werker.js', import.meta.url), { type: 'module' });
     this.w.onmessage = ({ data: m }) => { const j = this.wait.get(m.id); if (!j) return; if ('teil' in m) return j.part?.(m.teil); this.wait.delete(m.id); this.busy--; m.fehler !== undefined ? j.no(new Error(m.fehler)) : j.yes(m.wert); };
     this.w.onerror = (e) => { for (const j of this.wait.values()) j.no(new Error(e.message || 'Der Browser hat die Dunkelkammer beendet.')); this.wait.clear(); this.busy = 0; };
+    const w = this.w; Promise.all([datei('films.bin'), datei('nikon.txt')]).then((args) => w.postMessage({ name: 'daten', args }), (e) => w.onerror(e));
   }
   call(name, args = [], part, move = []) { const id = ++this.n; this.busy++; return new Promise((yes, no) => { this.wait.set(id, { yes, no, part }); this.w.postMessage({ id, name, args }, move); }); }
   stop() { this.w.terminate(); for (const j of this.wait.values()) j.no(new Error('abgebrochen')); this.wait.clear(); this.busy = 0; }
@@ -38,7 +42,7 @@ export class Dunkelkammer {
   }
 
   /** Der Blitz braucht die Entfernungen im Foto: ein Worker schätzt sie einmal, alle bekommen sie. */
-  distances() { return this.deep ??= this.team[0].call('tiefe').then((d) => Promise.all(this.team.slice(1).map((w) => w.call('setzeTiefe', [d])))); }
+  distances() { return this.deep ??= datei('tiefe.bin').then((netz) => this.team[0].call('tiefe', [netz])).then((d) => Promise.all(this.team.slice(1).map((w) => w.call('setzeTiefe', [d])))); }
 
   /** Wer fertig ist, holt sich das nächste Band. Falsch, wenn [alive] zwischendurch nein sagt. */
   async bands(name, args, part, alive) {
