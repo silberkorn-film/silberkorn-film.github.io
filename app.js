@@ -22,7 +22,7 @@ const db = (mode, work) => new Promise((yes) => { const r = indexedDB.open('silb
 let stufe = kept('stufe', 0); const abgestuerzt = phone && kept('laeuft', false); if (abgestuerzt) keep('stufe', stufe = Math.min(3, stufe + 1)); keep('laeuft', false);
 const busy = (on) => keep('laeuft', on && !document.hidden); document.addEventListener('visibilitychange', () => { if (document.hidden) busy(false); });
 const EDGE = [6100, 6100, 4100, 3000][stufe], MAX = phone ? [62e6, 32e6, 20e6, 12e6][stufe] : 115e6;
-let raum, katalog, info = null, stand = 0, nummer = kept('nummer', 11), pixel = 0;
+let geladen; const bereit = new Promise((r) => geladen = r); let raum, katalog, info = null, stand = 0, nummer = kept('nummer', 11), pixel = 0;
 const S = () => katalog.stocks[o.stock], B = (id = o.body) => katalog.bodies.find((b) => b.id === id) || katalog.bodies[0];
 const blitz = (x = o) => (katalog.stocks[x.stock].digital ? katalog.stocks[x.stock].flash : B(x.body).flash);
 /** So versteht der Rechenkern einen Auftrag, siehe Job in Web.kt. */
@@ -34,7 +34,10 @@ const status = (t, art = '') => { const s = $('#name span'); s.textContent = t; 
 const ruhe = () => { const s = S(); status(s.digital ? `${s.kind}  ·  eigenes Objektiv` : `${o.body === 'none' ? 'Ohne Kamera' : B().name}  ·  ${s.kind}`); };
 
 export async function oeffnen(file, live = false) {
-  if (!file) return; const mine = ++stand; info = null; bilder.clear(); wunsch.clear(); $('#start').hidden = true; $('#labor').hidden = false; foto.style.opacity = .35; kopf(); status('Negativ wird eingelegt', 'matt');
+  if (!file) return;
+  // Beim ersten Besuch lädt das iPhone noch 15 MB Filmdaten, das Foto wartet so lange.
+  if (!katalog) { $('#start p').textContent = 'Die Filme werden noch geladen, dein Foto kommt gleich dran.'; await bereit; if (!katalog) return; }
+  const mine = ++stand; info = null; bilder.clear(); wunsch.clear(); $('#start').hidden = true; $('#labor').hidden = false; foto.style.opacity = .35; kopf(); status('Negativ wird eingelegt', 'matt');
   raum?.stop(); busy(true);
   try {
     // Jeder Worker hält das ganze Negativ, bei großen Bildern sind deshalb weniger besser.
@@ -184,8 +187,8 @@ addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop'
 addEventListener('resize', () => { if (info && (reiter === 2 || reiter === 3)) fachZeigen(); });
 try {
   raum = new Dunkelkammer(1); katalog = await raum.katalog(); for (const id in katalog.stocks) katalog.stocks[id].id = id;
-  if (!katalog.stocks[o.stock]) o.stock = NEU.stock; o.body = B().id;
+  if (!katalog.stocks[o.stock]) o.stock = NEU.stock; o.body = B().id; geladen();
   for (const id of ['cs800t', 'portra400', 'velvia', 'trix', 'ixus400', 'iphone3g']) if (katalog.stocks[id]) $('#reihe').append(patrone(katalog.stocks[id]));
   const alt = await db('readonly', (s) => s.get('letztes')); if (alt && !info && !stand) { if (abgestuerzt) $('#start p').textContent = 'Das letzte Bild hat dem iPhone zu viel Speicher genommen. Silberkorn rechnet jetzt sparsamer.'; await oeffnen(alt, 'wieder'); }
-} catch (e) { $('#start p').textContent = /memory/i.test(e.message) ? 'Zu wenig freier Speicher. Schließe andere Tabs und lade die Seite neu.' : `Dieser Browser kann den Filmkern nicht starten. Silberkorn braucht iOS 18.2 oder neuer (${e.message}).`; $('.paar').hidden = true; }
+} catch (e) { $('#start p').textContent = /memory/i.test(e.message) ? 'Zu wenig freier Speicher. Schließe andere Tabs und lade die Seite neu.' : `Dieser Browser kann den Filmkern nicht starten. Silberkorn braucht iOS 18.2 oder neuer (${e.message}).`; $('.paar').hidden = true; geladen(); }
 if ('serviceWorker' in navigator && !/[?&]frisch/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
