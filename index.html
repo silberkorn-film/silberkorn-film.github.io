@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Silberkorn</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Fotos auf echten Film bringen: Korn, Lichthof und Farben aus der Physik gerechnet, direkt auf dem Gerät.">
+<meta name="theme-color" content="#0f0d0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Silberkorn">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="bild/180.png">
+<link rel="icon" href="bild/180.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main id="tisch">
+  <section id="bild">
+    <canvas id="foto" aria-label="Vorschau auf Film" role="img"></canvas>
+    <div id="start">
+      <div id="reihe" aria-hidden="true"></div>
+      <h1>Silberkorn</h1>
+      <p>Dein Foto auf echtem Film. Jeder Kristall wird gerechnet, alles bleibt auf deinem Gerät.</p>
+      <div class="paar"><button class="gross" id="knipsen">Kamera</button><button class="gross leise" id="holen">Foto wählen</button></div>
+      <a href="lizenzen.txt">Lizenzen</a>
+    </div>
+    <div id="oben"><button id="anderes" aria-label="Anderes Foto wählen">Fotos</button><button id="nochmal" aria-label="Kamera öffnen">Kamera</button></div>
+  </section>
+  <section id="labor" hidden>
+    <header><div id="name"><b></b><span role="status"></span></div><div id="kopf"></div></header>
+    <nav id="reiter" role="tablist"></nav>
+    <div id="fach"></div>
+    <button id="entwickeln">Entwickeln</button>
+  </section>
+</main>
+<input type="file" id="datei" accept="image/*,.nef,.dng,.NEF,.DNG" hidden>
+<input type="file" id="iphone" accept="image/*" capture="environment" hidden>
+<dialog id="kamera"><video playsinline muted autoplay></video><p role="status"></p>
+  <div class="leiste"><button id="blitz"></button><button id="ausloeser" aria-label="Auslösen"></button><button id="wenden">Drehen</button></div>
+  <div class="leiste"><button id="zu">Zurück</button><button id="apple">iPhone-Kamera (volle Auflösung, eigener Blitz)</button></div></dialog>
+<dialog id="lupe"><canvas></canvas><p role="status"></p><div class="schichten"></div><div class="leiste stufen"></div></dialog>
+<dialog id="bad"><h2></h2><p></p><progress max="1" value="0"></progress><div class="paar"></div></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
