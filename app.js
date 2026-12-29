@@ -32,8 +32,8 @@ let geladen; const bereit = new Promise((r) => geladen = r); let raum, katalog, 
 const S = () => katalog.stocks[o.stock], B = (id = o.body) => katalog.bodies.find((b) => b.id === id) || katalog.bodies[0];
 const blitz = (x = o) => (katalog.stocks[x.stock].digital ? katalog.stocks[x.stock].flash : B(x.body).flash);
 /** So versteht der Rechenkern einen Auftrag, siehe Job in Web.kt. */
-const auftrag = (x = o, bare = false) => { const f = { ...x, flash: blitz(x) ? x.flash : 0 }, off = bare || x.tiff || (katalog.stocks[x.stock].digital && /STRIP|CARRIER/.test(x.frame));
-  return [film(f), off ? 'NONE' : x.frame, !off && x.exposed && x.frame === 'STRIP', !bare && !x.tiff && x.date, x.zoom, nummer, (info.camera || '').replaceAll('|', ' '), info.captured || ''].join('|'); };
+const auftrag = (x = o, bare = false) => { const off = bare || x.tiff || (katalog.stocks[x.stock].digital && /STRIP|CARRIER/.test(x.frame));
+  return [film(x), off ? 'NONE' : x.frame, !off && x.exposed && x.frame === 'STRIP', !bare && !x.tiff && x.date, x.zoom, nummer, (info.camera || '').replaceAll('|', ' '), info.captured || ''].join('|'); };
 const shrink = (edge) => Math.max(1, Math.ceil(Math.max(info.w, info.h) / edge));
 
 const status = (t, art = '') => { const s = $('#name span'); s.textContent = t; s.className = art; };
@@ -67,7 +67,7 @@ async function dreh() {
       if (grob || fein) {
         const k = grob; if (!k && performance.now() - wann < 350) { await pause(60); continue; }
         if (k) grob = false; const text = auftrag(), alive = () => !grob && !sperre && mine === stand; busy(true);
-        const r = await zaeh(async () => { if (blitz() && o.flash > 0) await tiefe(); status(k ? 'Schnellvorschau' : 'Korn wird berechnet', 'matt'); return raum.print(text, shrink(k ? 1100 : phone ? 1500 : 1900), !k, false, k ? () => mine === stand : alive); });
+        const r = await zaeh(async () => { if (o.flash > 0) await tiefe(); status(k ? 'Schnellvorschau' : 'Korn wird berechnet', 'matt'); return raum.print(text, shrink(k ? 1100 : phone ? 1500 : 1900), !k, false, k ? () => mine === stand : alive); });
         if (r && mine === stand) { put(foto, r); foto.style.opacity = 1; if (!k) fein = false; if (!grob && !fein) ruhe(); }
         continue;
       }
@@ -84,7 +84,7 @@ async function dreh() {
   dreht = false; if (mine !== stand && info) dreh();
 }
 /** Setzt etwas an der Einstellung und rechnet neu. [bau]: auch das Fach neu zeichnen. */
-function setze(x, bau = false) { o = { ...o, ...x }; keep('abzug', o); if (!blitz() && !bau) bau = 'flash' in x; bau ? fachZeigen() : regalBilder(); kopf(); neu(); }
+function setze(x, bau = false) { o = { ...o, ...x }; keep('abzug', o); bau ? fachZeigen() : regalBilder(); kopf(); neu(); }
 
 // ---------- Kopf ----------
 function kopf() {
@@ -155,7 +155,7 @@ function rad(name, key, min, max, step, mitte, form) {
   setTimeout(male); return el('div', { className: 'rad' }, el('div', {}, name, wert), c);
 }
 const schalter = (name, key, off = false) => el('button', { className: 'schalter', textContent: name, role: 'switch', 'aria-checked': !off && o[key], disabled: off, onclick: (e) => { setze({ [key]: !o[key] }, reiter === 4); e.currentTarget?.setAttribute('aria-checked', o[key]); } });
-const lichtFach = () => [...(blitz() ? [rad(blitz() === 2 ? 'LED-Blitz' : 'Blitz', 'flash', 0, 2, .1, 0, prozent)] : []), rad(S().digital ? 'Belichten (Blenden)' : 'Film belichten (Blenden)', 'ev', -4, 4, .25, 0, blenden), rad('Abzug heller', 'lift', -2, 3, .25, 0, blenden), schalter(S().digital ? 'Weißabgleich ganz ausgleichen' : 'Farbstich vom Labor ausgleichen', 'neutral')];
+const lichtFach = () => [rad(blitz() === 2 ? 'LED-Blitz' : 'Blitz', 'flash', 0, 2, .1, 0, prozent), rad(S().digital ? 'Belichten (Blenden)' : 'Film belichten (Blenden)', 'ev', -4, 4, .25, 0, blenden), rad('Abzug heller', 'lift', -2, 3, .25, 0, blenden), schalter(S().digital ? 'Weißabgleich ganz ausgleichen' : 'Farbstich vom Labor ausgleichen', 'neutral')];
 const laborFach = () => { const c = S().digital; return [rad(c ? 'Empfindlichkeit (Blenden)' : 'Push und Pull (länger oder kürzer entwickeln)', 'push', -1, 3, .5, 0, blenden), ...(!c || S().smear ? [rad(c ? 'Streifen bei Lampen' : 'Lichthof', 'halation', 0, 4, .1, 1, prozent)] : []), rad('Weiches Leuchten', 'bloom', 0, 4, .1, 1, prozent), rad(c ? 'Rauschen' : 'Korn', 'grain', .1, 4, .1, 1, prozent)]; };
 const kachel = (on, off, go, ...kids) => el('button', { role: 'radio', 'aria-checked': on, disabled: off, onclick: go }, ...kids);
 function abzug() {
@@ -197,7 +197,7 @@ async function imBad(titel, was, arbeit) {
 }
 const dateiname = (art, stufe = '') => `Silberkorn ${S().name.replace(/[\/:]/g, '-')} ${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}${stufe && ` ${stufe}`}.${art}`;
 $('#entwickeln').onclick = () => imBad(`${S().name} liegt im Bad`, 'Jeder Kristall wird gerechnet. Lass die Seite so lange offen.', async (weiter, step) => {
-  if (blitz() && o.flash > 0) await raum.distances(); const text = auftrag();
+  if (o.flash > 0) await raum.distances(); const text = auftrag();
   const r = o.tiff ? await raum.size(text).then(async (q) => ({ blob: await raum.tiff(text, q.lang * q.kurz * o.zoom ** 2 * 6, weiter, step), ...(info.w < info.h ? { w: q.kurz * o.zoom, h: q.lang * o.zoom } : { w: q.lang * o.zoom, h: q.kurz * o.zoom }) })) : await raum.print(text, 1, true, true, weiter, step);
   if (!r?.blob) return null; zuletzt = [o.stock, ...zuletzt.filter((i) => i !== o.stock)].slice(0, 12); keep('zuletzt', zuletzt);
   return { dateien: [new File([r.blob], dateiname(o.tiff ? 'tif' : 'png'), { type: r.blob.type })], h: 'Der Abzug ist fertig', p: `${r.w} × ${r.h} Pixel, unkomprimiert` };
