@@ -155,7 +155,7 @@ function rad(name, key, min, max, step, mitte, form) {
   setTimeout(male); return el('div', { className: 'rad' }, el('div', {}, name, wert), c);
 }
 const schalter = (name, key, off = false) => el('button', { className: 'schalter', textContent: name, role: 'switch', 'aria-checked': !off && o[key], disabled: off, onclick: (e) => { setze({ [key]: !o[key] }, reiter === 4); e.currentTarget?.setAttribute('aria-checked', o[key]); } });
-const lichtFach = () => [rad(blitz() === 2 ? 'LED-Blitz' : 'Blitz', 'flash', 0, 2, .1, 0, prozent), rad(S().digital ? 'Belichten (Blenden)' : 'Film belichten (Blenden)', 'ev', -4, 4, .25, 0, blenden), rad('Abzug heller', 'lift', -2, 3, .25, 0, blenden), schalter(S().digital ? 'Weißabgleich ganz ausgleichen' : 'Farbstich vom Labor ausgleichen', 'neutral')];
+const lichtFach = () => [rad(blitz() === 2 ? 'LED-Blitz (in Arbeit)' : 'Blitz (in Arbeit)', 'flash', 0, 2, .1, 0, prozent), rad(S().digital ? 'Belichten (Blenden)' : 'Film belichten (Blenden)', 'ev', -4, 4, .25, 0, blenden), rad('Abzug heller', 'lift', -2, 3, .25, 0, blenden), schalter(S().digital ? 'Weißabgleich ganz ausgleichen' : 'Farbstich vom Labor ausgleichen', 'neutral')];
 const laborFach = () => { const c = S().digital; return [rad(c ? 'Empfindlichkeit (Blenden)' : 'Push und Pull (länger oder kürzer entwickeln)', 'push', -1, 3, .5, 0, blenden), ...(!c || S().smear ? [rad(c ? 'Streifen bei Lampen' : 'Lichthof', 'halation', 0, 4, .1, 1, prozent)] : []), rad('Weiches Leuchten', 'bloom', 0, 4, .1, 1, prozent), rad(c ? 'Rauschen' : 'Korn', 'grain', .1, 4, .1, 1, prozent)]; };
 const kachel = (on, off, go, ...kids) => el('button', { role: 'radio', 'aria-checked': on, disabled: off, onclick: go }, ...kids);
 function abzug() {
