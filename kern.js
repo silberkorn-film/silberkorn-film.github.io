@@ -37,23 +37,29 @@ export class Dunkelkammer {
         const tw = Math.min(T, w - x), th = Math.min(T, h - y); g.clearRect(0, 0, T, T); g.drawImage(img, -x, -y, w, h);
         await this.all('kachel', g.getImageData(0, 0, tw, th).data, x, y, tw);
       }
-      c.width = c.height = 0; const [r] = await this.all('fertig', wide, exif.focal35 || 0, exif.aperture || 0, exif.ev ?? NaN); return { ...exif, ...r, raw: false };
+      c.width = c.height = 0; const [r] = await this.all('fertig', wide, exif.focal35 || 0, exif.aperture || 0, exif.ev ?? NaN); await this.portrait(file).catch(() => {}); return { ...exif, ...r, raw: false };
     } finally { URL.revokeObjectURL(url); }
   }
 
+  /** Porträtfotos tragen Entfernungen, die das Handy gemessen hat. Sie gelten statt der geschätzten. */
+  async portrait(file) {
+    const d = await this.team[0].call('portraet', [file]); if (!d) return; const url = URL.createObjectURL(new Blob([d]));
+    try { const i = new Image(); i.src = url; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+      await this.team[0].call('gemessen', [g.getImageData(0, 0, c.width, c.height).data, c.width, c.height]); c.width = c.height = 0; } finally { URL.revokeObjectURL(url); }
+  }
   /** Der Blitz braucht die Entfernungen im Foto: ein Worker schätzt sie einmal, alle bekommen sie. */
-  distances() { return this.deep ??= datei('tiefe.bin').then((netz) => this.team[0].call('tiefe', [netz])).then((d) => Promise.all(this.team.slice(1).map((w) => w.call('setzeTiefe', [d])))); }
+  distances() { return this.deep ??= Promise.all([datei('tiefe.bin'), datei('../schnell.wasm')]).then((d) => this.team[0].call('tiefe', d)).then((d) => Promise.all(this.team.slice(1).map((w) => w.call('setzeTiefe', [d])))); }
 
   /** Wer fertig ist, holt sich das nächste Band. Falsch, wenn [alive] zwischendurch nein sagt. */
-  async bands(name, args, part, alive) {
+  async bands(name, args, part, alive, team = this.team) {
     let next = 0, end = false;
-    await Promise.all(this.team.map(async (w) => { while (!end && alive()) if (!(await w.call(name, [...args, next++, 1e6], part)).mehr) end = true; })); return alive();
+    await Promise.all(team.map(async (w) => { while (!end && alive()) if (!(await w.call(name, [...args, next++, 1e6], part)).mehr) end = true; })); return alive();
   }
-  /** Ganzes Bild mit allen Workern. Ohne [png] kommt { w, h, data } als RGBA, sonst { w, h, blob }. Null nach Abbruch. */
-  async print(text, shrink, grains, png, alive = () => true, progress = () => {}) {
-    const first = this.team[0], laid = []; let done = 0; const { zeilen } = await first.call('papier', [text, shrink]);
+  /** Ganzes Bild mit allen Workern, oder die Zwischenstufe [stufe]. Ohne [png] kommt { w, h, data } als RGBA, sonst { w, h, blob }. Null nach Abbruch. */
+  async print(text, shrink, grains, png, alive = () => true, progress = () => {}, stufe = null, team = this.team) {
+    const first = this.team[0], laid = []; let done = 0; const { zeilen } = await first.call('papier', [text, shrink, !!stufe]);
     // Jedes Band kommt gleich aufs Papier, sonst läge das ganze Bild zweimal im Speicher.
-    if (!await this.bands('entwickle', [text, shrink, grains], (t) => { laid.push(first.call('lege', [t.d, t.x, t.y, t.w, t.h], null, [t.d.buffer])); progress(Math.min(1, (done += t.h) / zeilen)); }, alive)) { await Promise.all(laid); return null; }
+    if (!await this.bands(stufe ? 'stufe' : 'entwickle', [text, shrink, stufe ?? grains], (t) => { laid.push(first.call('lege', [t.d, t.x, t.y, t.w, t.h], null, [t.d.buffer])); progress(Math.min(1, (done += t.h) / zeilen)); }, alive, team)) { await Promise.all(laid); return null; }
     await Promise.all(laid); const parts = []; const r = await first.call('schluss', [png], (d) => parts.push(png ? new Blob([d]) : d));
     return png ? { ...r, blob: new Blob(parts, { type: 'image/png' }) } : { ...r, data: new Uint8ClampedArray(parts[0].buffer) };
   }

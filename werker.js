@@ -11,16 +11,20 @@ let los; const daten = new Promise((r) => los = r), start = (async () => {
 })();
 const send = (id, teil, buffers) => postMessage({ id, teil }, buffers);
 const jobs = {
+  karten: (_, edge) => kern.maps(edge),
   katalog: () => kern.catalog(),
   negativ: async (_, blob, edge) => kern.openRaw(new Uint8Array(await blob.arrayBuffer()), edge),
   bild: (_, w, h) => kern.openPicture(w, h),
   kachel: (_, data, x, y, w) => kern.tile(data, x, y, w),
   fertig: (_, ...a) => kern.pictureDone(...a),
-  async tiefe(_, netz) { kern.provide('/tiefe.bin', await load(netz)); return kern.depth(() => {}); },
+  async tiefe(_, netz, schnell) { if (schnell) kern.quick(await load(schnell)); kern.provide('/tiefe.bin', await load(netz)); return kern.depth(() => {}); },
   setzeTiefe: (_, d) => kern.setDepth(d),
   entwickle: (id, ...a) => kern.develop(...a, (x, y, w, h, d) => send(id, { x, y, w, h, d }, [d.buffer])),
+  stufe: (id, ...a) => kern.stage(...a, (x, y, w, h, d) => send(id, { x, y, w, h, d }, [d.buffer])),
+  async portraet(_, blob) { return kern.portrait(new Uint8Array(await blob.arrayBuffer())); },
+  gemessen: (_, ...a) => kern.measured(...a),
   entwickle16: (id, ...a) => kern.develop16(...a, (at, d) => send(id, { at, d }, [d.buffer])),
-  papier: (_, ...a) => kern.paper(...a),
+  papier: (_, text, shrink, keep = false) => kern.paper(text, shrink, keep),
   lege: (_, d, x, y, w, h) => kern.lay(d, x, y, w, h),
   schluss: (id, png) => kern.finish(png, (d) => send(id, d, [d.buffer])),
   stueck: (id, ...a) => kern.patch(...a, (d) => send(id, d, [d.buffer])),

@@ -21,7 +21,13 @@ const db = (mode, work) => new Promise((yes) => { const r = indexedDB.open('silb
 // Das iPhone beendet eine Seite, die zu viel Speicher nimmt, ohne Vorwarnung. Stand beim letzten Mal noch eine Marke, geht es ab dann sparsamer weiter.
 let stufe = kept('stufe', 0); const abgestuerzt = phone && kept('laeuft', false); if (abgestuerzt) keep('stufe', stufe = Math.min(3, stufe + 1)); keep('laeuft', false);
 const busy = (on) => keep('laeuft', on && !document.hidden); document.addEventListener('visibilitychange', () => { if (document.hidden) busy(false); });
-const EDGE = [6100, 6100, 4100, 3000][stufe], MAX = phone ? [62e6, 32e6, 20e6, 12e6][stufe] : 115e6;
+const EDGE = () => [6100, 6100, 4100, 3000][stufe], MAX = () => phone ? [62e6, 32e6, 20e6, 12e6][stufe] : 115e6, KARTEN = () => (phone ? [3050, 2000, 1500, 1500] : [3050, 3050, 1500, 1500])[stufe];
+/** Je knapper der Speicher, desto weniger Worker, denn jeder hält das ganze Negativ. */
+const aufbauen = (riesig) => { raum?.stop(); raum = new Dunkelkammer(phone ? (stufe ? 1 : riesig ? 2 : 3) : Math.max(1, Math.min(4, navigator.hardwareConcurrency || 4) >> stufe)); raum.riesig = riesig; return raum.all('karten', KARTEN()); };
+/** Geht der Speicher aus, dieselbe Arbeit noch einmal eine Stufe sparsamer statt abzubrechen. */
+const zaeh = async (arbeit) => { for (const mine = stand; ;) try { return await arbeit(); } catch (e) {
+  if (mine !== stand || stufe > 2 || !/memory|alloc|speicher|beendet|unreachable|stack/i.test(e.message)) throw e;
+  stufe++; if (phone) keep('stufe', stufe); const file = raum.source[0]; await aufbauen(raum.riesig); info = { ...info, ...await raum.open(file, EDGE()) }; } };
 let geladen; const bereit = new Promise((r) => geladen = r); let raum, katalog, info = null, stand = 0, nummer = kept('nummer', 11), pixel = 0;
 const S = () => katalog.stocks[o.stock], B = (id = o.body) => katalog.bodies.find((b) => b.id === id) || katalog.bodies[0];
 const blitz = (x = o) => (katalog.stocks[x.stock].digital ? katalog.stocks[x.stock].flash : B(x.body).flash);
@@ -38,11 +44,10 @@ export async function oeffnen(file, live = false) {
   // Beim ersten Besuch lädt das iPhone noch 15 MB Filmdaten, das Foto wartet so lange.
   if (!katalog) { $('#start p').textContent = 'Die Filme werden noch geladen, dein Foto kommt gleich dran.'; await bereit; if (!katalog) return; }
   const mine = ++stand; info = null; bilder.clear(); wunsch.clear(); $('#start').hidden = true; $('#labor').hidden = false; foto.style.opacity = .35; kopf(); status('Negativ wird eingelegt', 'matt');
-  raum?.stop(); busy(true);
+  busy(true);
   try {
-    // Jeder Worker hält das ganze Negativ, bei großen Bildern sind deshalb weniger besser.
-    const riesig = file.size > 9e6 || /\.(nef|dng)$/i.test(file.name || ''); raum = new Dunkelkammer(phone ? (stufe ? 1 : riesig ? 2 : 3) : Math.min(4, navigator.hardwareConcurrency || 4));
-    const r = await raum.open(file, EDGE); if (mine !== stand) return;
+    const riesig = file.size > 9e6 || /\.(nef|dng)$/i.test(file.name || ''); await aufbauen(riesig); if (mine !== stand) return;
+    const r = await zaeh(() => raum.open(file, EDGE())); if (mine !== stand) return;
     info = r; info.captured ??= new Date(file.lastModified || Date.now()).toLocaleString('sv').replace(' ', 'T'); pixel = 0;
     nummer = nummer % 36 + 1; keep('nummer', nummer); if (live !== 'wieder') db('readwrite', (s) => s.put(file, 'letztes'));
     fachZeigen(); neu();
@@ -52,6 +57,7 @@ export async function oeffnen(file, live = false) {
 // ---------- Vorschau ----------
 // Eine Schleife, immer nur eine Sache: erst schnell ohne Korn, dann in Ruhe mit Korn, dann das Regal.
 let grob = false, fein = false, dreht = false, sperre = false, wann = 0; const bilder = new Map(), wunsch = new Map();
+let regal = null; const ohne = () => ({ ...o, zoom: 1 }), tiefe = async () => { if (!raum.deep) status('Entfernungen im Foto werden geschätzt (einmal je Foto)', 'matt'); await raum.distances(); };
 const neu = () => { grob = fein = true; wann = performance.now(); dreh(); };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function dreh() {
@@ -61,11 +67,14 @@ async function dreh() {
       if (grob || fein) {
         const k = grob; if (!k && performance.now() - wann < 350) { await pause(60); continue; }
         if (k) grob = false; const text = auftrag(), alive = () => !grob && !sperre && mine === stand; busy(true);
-        if (blitz() && o.flash > 0 && !raum.deep) { status('Blitz: Entfernungen im Foto werden geschätzt (einmal je Foto)', 'matt'); await raum.distances(); }
-        status(k ? 'Schnellvorschau' : 'Korn wird berechnet', 'matt');
-        const r = await raum.print(text, shrink(k ? 1100 : phone ? 1500 : 1900), !k, false, k ? () => mine === stand : alive);
+        const r = await zaeh(async () => { if (blitz() && o.flash > 0) await tiefe(); status(k ? 'Schnellvorschau' : 'Korn wird berechnet', 'matt'); return raum.print(text, shrink(k ? 1100 : phone ? 1500 : 1900), !k, false, k ? () => mine === stand : alive); });
         if (r && mine === stand) { put(foto, r); foto.style.opacity = 1; if (!k) fein = false; if (!grob && !fein) ruhe(); }
         continue;
+      }
+      if (regal?.isConnected && regal.stand !== auftrag(ohne(), true)) {
+        const text = auftrag(ohne(), true), alive = () => !grob && !sperre && mine === stand; busy(true); await zaeh(tiefe); if (alive()) ruhe();
+        for (const c of regal.querySelectorAll('canvas')) { if (!alive()) break; const r = await raum.print(text, shrink(420), false, false, alive, undefined, c.dataset.stufe, [raum.team[0]]); if (r) put(c, r); }
+        if (alive()) regal.stand = text; continue;
       }
       const todo = [...wunsch].filter(([c]) => c.isConnected).slice(0, raum.team.length); if (!todo.length) { wunsch.clear(); break; }
       await Promise.all(todo.map(async ([c, text], i) => { wunsch.delete(c); let r = bilder.get(text); if (!r) { r = await raum.small(raum.team[i], text, shrink(420)); if (bilder.size > 300) bilder.clear(); bilder.set(text, r); } if (c.auftrag === text) put(c, r); }));
@@ -151,33 +160,58 @@ const laborFach = () => { const c = S().digital; return [rad(c ? 'Empfindlichkei
 const kachel = (on, off, go, ...kids) => el('button', { role: 'radio', 'aria-checked': on, disabled: off, onclick: go }, ...kids);
 function abzug() {
   const chip = S().digital, groessen = el('div', { className: 'roller kacheln', role: 'radiogroup' }), mine = stand;
-  raum.size(auftrag()).then((r) => { if (mine !== stand) return; pixel = r.lang * r.kurz; if (o.zoom > 1 && pixel * o.zoom ** 2 > MAX) return setze({ zoom: 1 }, true);
-    for (let z = 1; z < 5; z++) if (z === 1 || pixel * z * z <= MAX) groessen.append(kachel(o.zoom === z, false, () => setze({ zoom: z }, true), el('strong', { textContent: `${Math.max(1, Math.round(pixel * z * z / 1e6))} MP` }), el('small', { textContent: `${(r.mm * 1000 / r.lang / z).toLocaleString('de', { maximumFractionDigits: 1 })} µm je Pixel` }))); }).catch(() => {});
+  raum.size(auftrag()).then((r) => { if (mine !== stand) return; pixel = r.lang * r.kurz; if (o.zoom > 1 && pixel * o.zoom ** 2 > MAX()) return setze({ zoom: 1 }, true);
+    for (let z = 1; z < 5; z++) if (z === 1 || pixel * z * z <= MAX()) groessen.append(kachel(o.zoom === z, false, () => setze({ zoom: z }, true), el('strong', { textContent: `${Math.max(1, Math.round(pixel * z * z / 1e6))} MP` }), el('small', { textContent: `${(r.mm * 1000 / r.lang / z).toLocaleString('de', { maximumFractionDigits: 1 })} µm je Pixel` }))); }).catch(() => {});
   return [el('h3', { textContent: 'Abzuggröße' }), groessen, el('p', { className: 'hinweis', style: 'padding-top:0', textContent: chip ? '1× ist die echte Auflösung der Kamera, größer ist nur hochgerechnet.' : 'Größer löst das Korn feiner auf. Mehr Motivdetails gibt es nicht.' }),
     el('h3', { textContent: 'Rand' }), el('div', { className: 'roller kacheln', role: 'radiogroup' }, ...Object.entries({ NONE: 'Ohne', PAPER: 'Weiß', CARRIER: 'Schwarz', STRIP: 'Filmstreifen', INSTANT: 'Sofortbild' }).filter(([f]) => !chip || !/STRIP|CARRIER/.test(f)).map(([f, n]) => kachel(o.frame === f, o.tiff, () => setze({ frame: f }, true), rand(f), n))),
-    ...(o.frame === 'STRIP' && !chip ? [schalter('Rand belichtet, Motiv läuft über die Löcher', 'exposed', o.tiff)] : []), schalter(chip ? 'Datum einblenden' : 'Datum einbelichten', 'date', o.tiff), schalter('16-Bit-TIFF statt PNG (ohne Rand und Datum)', 'tiff')];
+    ...(o.frame === 'STRIP' && !chip ? [schalter('Rand belichtet, Motiv läuft über die Löcher', 'exposed', o.tiff)] : []), schalter(chip ? 'Datum einblenden' : 'Datum einbelichten', 'date', o.tiff), schalter('16-Bit-TIFF statt PNG (ohne Rand und Datum)', 'tiff'), stufenRegal()];
+}
+/** Was unterwegs vom Licht zum Abzug entsteht: Tiefe, Blitz, Schichten, Korn. Antippen speichert die Stufe in der Größe des Abzugs. */
+let stufenOffen = false;
+function stufenRegal() {
+  const alle = katalog.stages[S().digital ? 'digital' : S().mono ? 'mono' : 'color'];
+  const gitter = el('div', { className: 'zwischen' }, ...alle.map((s) => { const c = el('canvas', { width: 3, height: 2 }); c.dataset.stufe = s[0]; return el('button', { onclick: () => stufenSichern([s]) }, c, el('strong', { textContent: s[1] }), el('small', { textContent: s[2] })); }));
+  const auf = () => { stufenOffen = d.open; regal = d.open ? gitter : null; dreh(); };
+  const d = el('details', { open: stufenOffen, ontoggle: auf }, el('summary', { textContent: 'Zwischenstufen: Tiefe, Blitz, Schichten' }), el('p', { className: 'hinweis', textContent: 'Antippen speichert die Stufe in der Größe des Abzugs. Alle liegen genau übereinander.' }), gitter,
+    el('button', { className: 'gross', textContent: `Alle ${alle.length} sichern${phone ? ' (3000 Pixel breit)' : ''}`, onclick: () => stufenSichern(alle) }));
+  return d;
 }
 
 // ---------- Entwickeln ----------
 const bad = $('#bad'); bad.oncancel = (e) => e.preventDefault();
 const badZeigt = (h, p, balken, ...knoepfe) => { bad.children[0].textContent = h; bad.children[1].textContent = p; bad.children[2].hidden = !balken; bad.children[3].replaceChildren(...knoepfe); if (!bad.open) bad.showModal(); };
-$('#entwickeln').onclick = async () => {
+/** Lässt nur eine große Arbeit gleichzeitig zu, hält das Display wach und bietet am Ende die Dateien an. [arbeit] liefert { dateien, h, p } oder null nach Abbruch. */
+async function imBad(titel, was, arbeit) {
   if (!info || sperre) return; sperre = true; let weiter = true, wach; const start = performance.now(), balken = bad.children[2]; balken.value = 0;
-  const ende = () => { bad.close(); sperre = false; busy(false); neu(); };
-  badZeigt(`${S().name} liegt im Bad`, 'Jeder Kristall wird gerechnet. Lass die Seite so lange offen.', true, el('button', { className: 'gross leise', textContent: 'Abbrechen', onclick: () => { weiter = false; } }));
+  const ende = () => { bad.close(); sperre = false; busy(false); neu(); }, sek = () => Math.round((performance.now() - start) / 1000);
+  badZeigt(titel, was, true, el('button', { className: 'gross leise', textContent: 'Abbrechen', onclick: () => { weiter = false; } }));
   try {
     while (dreht) await pause(20); busy(true); try { wach = await navigator.wakeLock?.request('screen'); } catch { /* Dann eben ohne. */ }
-    if (blitz() && o.flash > 0) await raum.distances();
-    const text = auftrag(), step = (p) => { balken.value = p; bad.children[1].textContent = `${Math.round(p * 100)} %  ·  ${Math.round((performance.now() - start) / 1000)} s`; };
-    const r = o.tiff ? await raum.size(text).then(async (q) => ({ blob: await raum.tiff(text, q.lang * q.kurz * o.zoom ** 2 * 6, () => weiter, step), ...(info.w < info.h ? { w: q.kurz * o.zoom, h: q.lang * o.zoom } : { w: q.lang * o.zoom, h: q.kurz * o.zoom }) })) : await raum.print(text, 1, true, true, () => weiter, step);
-    if (!r?.blob) return ende();
-    zuletzt = [o.stock, ...zuletzt.filter((i) => i !== o.stock)].slice(0, 12); keep('zuletzt', zuletzt);
-    const art = o.tiff ? 'tif' : 'png', datei = new File([r.blob], `Silberkorn ${S().name.replace(/[\/:]/g, '-')} ${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}.${art}`, { type: r.blob.type }), teilbar = phone && navigator.canShare?.({ files: [datei] });
-    const laden = () => { const a = el('a', { href: URL.createObjectURL(datei), download: datei.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-    badZeigt('Der Abzug ist fertig', `${r.w} × ${r.h} Pixel, ${Math.round(datei.size / 1e6)} MB, unkomprimiert, ${Math.round((performance.now() - start) / 1000)} s.` + (teilbar ? ' Im Menü „Bild sichern“ legt ihn in deine Fotos.' : ''), false,
-      el('button', { className: 'gross', textContent: teilbar ? 'Sichern' : 'Laden', onclick: async () => { if (!teilbar) return laden(); try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name !== 'AbortError') laden(); } } }), el('button', { className: 'gross leise', textContent: 'Fertig', onclick: ende }));
+    const step = (p) => { balken.value = p; bad.children[1].textContent = `${Math.round(p * 100)} %  ·  ${sek()} s`; };
+    const r = await zaeh(() => arbeit(() => weiter, step)); if (!r) return ende();
+    const { dateien } = r, teilbar = phone && navigator.canShare?.({ files: dateien });
+    const laden = async () => { for (const d of dateien) { const a = el('a', { href: URL.createObjectURL(d), download: d.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); await pause(250); } };
+    badZeigt(r.h, `${r.p}, ${Math.round(dateien.reduce((n, d) => n + d.size, 0) / 1e6)} MB, ${sek()} s.` + (teilbar ? ' Im Menü „Bild sichern“ legt sie in deine Fotos.' : ''), false,
+      el('button', { className: 'gross', textContent: teilbar ? 'Sichern' : 'Laden', onclick: async () => { if (!teilbar) return laden(); try { await navigator.share({ files: dateien }); } catch (e) { if (e.name !== 'AbortError') laden(); } } }), el('button', { className: 'gross leise', textContent: 'Fertig', onclick: ende }));
   } catch (e) { badZeigt('Das hat nicht geklappt', `${e.message} Wähle notfalls einen kleineren Abzug.`, false, el('button', { className: 'gross leise', textContent: 'Schließen', onclick: ende })); } finally { wach?.release(); busy(false); }
-};
+}
+const dateiname = (art, stufe = '') => `Silberkorn ${S().name.replace(/[\/:]/g, '-')} ${new Date().toLocaleString('sv').replace(/[: ]/g, '-')}${stufe && ` ${stufe}`}.${art}`;
+$('#entwickeln').onclick = () => imBad(`${S().name} liegt im Bad`, 'Jeder Kristall wird gerechnet. Lass die Seite so lange offen.', async (weiter, step) => {
+  if (blitz() && o.flash > 0) await raum.distances(); const text = auftrag();
+  const r = o.tiff ? await raum.size(text).then(async (q) => ({ blob: await raum.tiff(text, q.lang * q.kurz * o.zoom ** 2 * 6, weiter, step), ...(info.w < info.h ? { w: q.kurz * o.zoom, h: q.lang * o.zoom } : { w: q.lang * o.zoom, h: q.kurz * o.zoom }) })) : await raum.print(text, 1, true, true, weiter, step);
+  if (!r?.blob) return null; zuletzt = [o.stock, ...zuletzt.filter((i) => i !== o.stock)].slice(0, 12); keep('zuletzt', zuletzt);
+  return { dateien: [new File([r.blob], dateiname(o.tiff ? 'tif' : 'png'), { type: r.blob.type })], h: 'Der Abzug ist fertig', p: `${r.w} × ${r.h} Pixel, unkomprimiert` };
+});
+/** Eine Stufe wie ein Abzug unkomprimiert, alle zusammen verlustfrei gepackt: sonst wären es über ein Gigabyte. */
+const stufenSichern = (liste) => imBad(liste.length > 1 ? 'Alle Zwischenstufen' : liste[0][1], 'Lass die Seite so lange offen.', async (weiter, step) => {
+  await raum.distances(); const viele = liste.length > 1, text = auftrag(viele ? ohne() : o, true), dateien = []; let r;
+  for (const [i, s] of liste.entries()) {
+    r = await raum.print(text, viele && phone ? shrink(3050) : 1, true, !viele, weiter, (p) => step((i + p) / liste.length), s[0], raum.team.slice(0, phone ? 1 : 2)); if (!r) return null;
+    if (viele) { const c = el('canvas'); put(c, r); r.data = null; r.blob = await new Promise((y) => c.toBlob(y, 'image/png')); c.width = c.height = 0; if (!r.blob) throw new Error('Der Speicher reicht nicht für alle Stufen.'); }
+    dateien.push(new File([r.blob], dateiname('png', s[3]), { type: 'image/png' }));
+  }
+  return { dateien, h: viele ? `${liste.length} Zwischenstufen sind fertig` : `${liste[0][1]} ist fertig`, p: `${r.w} × ${r.h} Pixel` };
+});
 
 // ---------- Anfang ----------
 const waehl = (i) => { i.value = ''; i.click(); }, knips = () => kamera((f) => oeffnen(f), () => waehl($('#iphone')));

@@ -75,15 +75,20 @@ setWasmExports(exports);
 exports._start();
 
 export const {
+    maps,
     provide,
     catalog,
     openRaw,
     openPicture,
     tile,
     pictureDone,
+    quick,
     depth,
     setDepth,
+    portrait,
+    measured,
     develop,
+    stage,
     develop16,
     paper,
     lay,
